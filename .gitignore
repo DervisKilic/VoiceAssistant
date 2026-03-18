@@ -1,0 +1,34 @@
+# Local secrets
+.env
+.env.*
+!.env.example
+README.secrets.md
+
+# Local runtime state that can contain tokens
+assets/state/*
+!assets/state/.gitkeep
+
+# Large local model assets (keep repo pushable)
+assets/models/
+assets/voices/*.onnx
+assets/voices/*.onnx.json
+!assets/voices/bamse.onnx
+!assets/voices/bamse.onnx.json
+
+# Python
+.venv/
+venv/
+*.egg-info/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+
+# Web / Node
+web/node_modules/
+web/dist/
+
+# macOS / editor artifacts
+.DS_Store
+.idea/
+.vscode/

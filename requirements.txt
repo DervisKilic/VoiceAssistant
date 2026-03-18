@@ -1,0 +1,11 @@
+sounddevice==0.4.6
+requests==2.32.3
+rapidfuzz==3.9.6
+onnxruntime==1.19.2
+numpy==1.26.4
+piper-phonemize-cross==1.2.1
+torch==2.4.1
+torchaudio==2.4.1
+transformers==4.45.2
+accelerate==1.1.1
+sentencepiece==0.2.0
