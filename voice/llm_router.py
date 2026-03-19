@@ -17,10 +17,10 @@ from voice.settings import (
     OLLAMA_REQUEST_TIMEOUT_SECONDS,
 )
 
-ALLOWED_INTENTS = {"weather", "radio", "spotify", "stop", "unknown"}
+ALLOWED_INTENTS = {"weather", "radio", "spotify", "vasttrafik", "stop", "unknown"}
 
 INTENT_SYSTEM_PROMPT = """Du är en strikt intent-router för en svensk röstassistent.
-Tillåtna intent: weather, radio, spotify, stop, unknown.
+Tillåtna intent: weather, radio, spotify, vasttrafik, stop, unknown.
 Returnera ENDAST ett JSON-objekt med exakt dessa nycklar:
 intent, slots, confidence
 
@@ -34,6 +34,7 @@ Slotsguide:
 - weather: location, day(idag|imorgon)
 - radio: action(news|channel), channel(p1|p2|p3|p4)
 - spotify: action(play|pause|resume|stop|next|previous|shuffle_on|shuffle_off|quit|playlist|search), playlist, query
+- vasttrafik: destination(optional), origin(optional), transport_mode(bus|tram|any)
 - stop: inga slots
 - unknown: inga slots
 """

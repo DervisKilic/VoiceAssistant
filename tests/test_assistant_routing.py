@@ -5,6 +5,18 @@ from voice.assistant import handle_command_text
 
 
 class AssistantRoutingTests(unittest.TestCase):
+    @patch("voice.assistant._handle_vasttrafik_command")
+    def test_deterministic_vasttrafik_command_routes_without_fallback(
+        self,
+        mock_vasttrafik,
+    ):
+        handle_command_text(
+            "När går nästa buss till Kungsten?",
+            speaker=None,
+            speak_responses=False,
+        )
+        mock_vasttrafik.assert_called_once()
+
     @patch("voice.assistant._handle_radio_command")
     def test_deterministic_known_command_skips_llm(
         self,
@@ -15,6 +27,7 @@ class AssistantRoutingTests(unittest.TestCase):
         mock_radio.assert_called_once()
 
     @patch("voice.assistant._handle_stop_command")
+    @patch("voice.assistant._handle_vasttrafik_command")
     @patch("voice.assistant._handle_spotify_command")
     @patch("voice.assistant._handle_radio_command")
     @patch("voice.assistant._handle_weather_command")
@@ -27,6 +40,7 @@ class AssistantRoutingTests(unittest.TestCase):
         mock_weather,
         mock_radio,
         mock_spotify,
+        mock_vasttrafik,
         mock_stop,
     ):
         mock_classify.return_value = None
@@ -44,6 +58,7 @@ class AssistantRoutingTests(unittest.TestCase):
         mock_weather.assert_not_called()
         mock_radio.assert_not_called()
         mock_spotify.assert_not_called()
+        mock_vasttrafik.assert_not_called()
         mock_stop.assert_not_called()
 
     @patch("voice.assistant._handle_radio_command")

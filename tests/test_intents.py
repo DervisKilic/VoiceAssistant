@@ -1,6 +1,10 @@
 import unittest
 
-from voice.intents import classify_command_text, parse_radio_command
+from voice.intents import (
+    classify_command_text,
+    parse_radio_command,
+    parse_vasttrafik_command,
+)
 
 
 class IntentParsingTests(unittest.TestCase):
@@ -14,6 +18,42 @@ class IntentParsingTests(unittest.TestCase):
         self.assertIsNotNone(instruction)
         self.assertEqual(instruction.action, "channel")
         self.assertEqual(instruction.channel, "p2")
+
+    def test_vasttrafik_command_parses_destination_and_mode(self):
+        instruction = parse_vasttrafik_command("När går nästa spårvagn till Kungsten?")
+        self.assertIsNotNone(instruction)
+        self.assertEqual(getattr(instruction, "destination"), "Kungsten")
+        self.assertEqual(getattr(instruction, "transport_mode"), "tram")
+        self.assertIsNone(getattr(instruction, "origin"))
+        self.assertEqual(classify_command_text("När går nästa spårvagn till Kungsten?"), "vasttrafik")
+
+    def test_vasttrafik_command_parses_origin_and_destination(self):
+        instruction = parse_vasttrafik_command(
+            "När går nästa buss från Brunnsparken till Kungsten?"
+        )
+        self.assertIsNotNone(instruction)
+        self.assertEqual(getattr(instruction, "origin"), "Brunnsparken")
+        self.assertEqual(getattr(instruction, "destination"), "Kungsten")
+        self.assertEqual(getattr(instruction, "transport_mode"), "bus")
+
+    def test_vasttrafik_command_parses_origin_only(self):
+        instruction = parse_vasttrafik_command(
+            "När går nästa spårvagn från Kungsten?"
+        )
+        self.assertIsNotNone(instruction)
+        self.assertEqual(getattr(instruction, "origin"), "Kungsten")
+        self.assertIsNone(getattr(instruction, "destination"))
+        self.assertEqual(getattr(instruction, "transport_mode"), "tram")
+        self.assertEqual(
+            classify_command_text("När går nästa spårvagn från Kungsten?"),
+            "vasttrafik",
+        )
+
+    def test_vasttrafik_command_accepts_sparvag_spelling(self):
+        instruction = parse_vasttrafik_command("När går nästa spårvag till Kungsten?")
+        self.assertIsNotNone(instruction)
+        self.assertEqual(getattr(instruction, "destination"), "Kungsten")
+        self.assertEqual(getattr(instruction, "transport_mode"), "tram")
 
 
 if __name__ == "__main__":

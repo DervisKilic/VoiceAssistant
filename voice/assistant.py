@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import audioop
 import queue
+import re
 import threading
 import sys
 import time
@@ -20,6 +21,7 @@ from voice.intents import (
     is_wake_phrase,
     normalize_text,
     parse_radio_command,
+    parse_vasttrafik_command,
     parse_weather_command,
     parse_spotify_command,
 )
@@ -61,6 +63,7 @@ from voice.radio import (
 )
 from voice.weather import WeatherError, WeatherResponse, get_weather_summary
 from voice.spotify_control import SpotifyError, SpotifyCommand, execute_spotify_command
+from voice.vasttrafik import VasttrafikError, VasttrafikResponse, get_next_departure_summary
 from voice.wake_responses import (
     get_random_stop_response,
     get_random_unknown_response,
@@ -89,6 +92,74 @@ _LOOPBACK_INPUT_KEYWORDS = (
     "what u hear",
     "vb-audio",
 )
+_TIME_TOKEN_PATTERN = re.compile(r"\b([01]?\d|2[0-3]):([0-5]\d)\b")
+
+_SWEDISH_UNITS = {
+    0: "noll",
+    1: "ett",
+    2: "två",
+    3: "tre",
+    4: "fyra",
+    5: "fem",
+    6: "sex",
+    7: "sju",
+    8: "åtta",
+    9: "nio",
+}
+_SWEDISH_TEENS = {
+    10: "tio",
+    11: "elva",
+    12: "tolv",
+    13: "tretton",
+    14: "fjorton",
+    15: "femton",
+    16: "sexton",
+    17: "sjutton",
+    18: "arton",
+    19: "nitton",
+}
+_SWEDISH_TENS = {
+    20: "tjugo",
+    30: "trettio",
+    40: "fyrtio",
+    50: "femtio",
+}
+
+
+def _swedish_number_under_sixty(value: int, *, keep_leading_zero: bool = False) -> str:
+    if value < 0 or value >= 60:
+        return str(value)
+
+    if keep_leading_zero and value < 10:
+        return f"noll {_SWEDISH_UNITS[value]}"
+
+    if value < 10:
+        return _SWEDISH_UNITS[value]
+    if value < 20:
+        return _SWEDISH_TEENS[value]
+    if value in _SWEDISH_TENS:
+        return _SWEDISH_TENS[value]
+
+    tens = (value // 10) * 10
+    units = value % 10
+    return f"{_SWEDISH_TENS[tens]}{_SWEDISH_UNITS[units]}"
+
+
+def _time_token_to_swedish(match: re.Match[str]) -> str:
+    hour_raw = match.group(1)
+    hour = int(hour_raw)
+    minute = int(match.group(2))
+    hour_text = _swedish_number_under_sixty(
+        hour,
+        keep_leading_zero=(len(hour_raw) == 2 and hour_raw.startswith("0")),
+    )
+    minute_text = _swedish_number_under_sixty(minute, keep_leading_zero=True)
+    return f"klockan {hour_text} {minute_text}"
+
+
+def _prepare_message_for_speech(message: str) -> str:
+    # Replace 24-hour clock tokens (HH:MM) with Swedish words for clearer TTS.
+    return _TIME_TOKEN_PATTERN.sub(_time_token_to_swedish, message)
 
 
 def _wait_for_speaker_idle(speaker: Optional[SpeechDispatcher]) -> None:
@@ -185,12 +256,13 @@ def _deliver_message(message: str, speaker: Optional[SpeechDispatcher]) -> None:
     cleaned = message.strip()
     if not cleaned:
         return
+    speech_text = _prepare_message_for_speech(cleaned)
     if speaker:
-        speaker.enqueue(cleaned)
+        speaker.enqueue(speech_text)
         return
     try:
         mark_speaking()
-        speak(cleaned)
+        speak(speech_text)
     finally:
         mark_idle()
 
@@ -519,6 +591,45 @@ def _handle_spotify_command(
             _deliver_message(spoken_feedback, speaker)
 
 
+def _handle_vasttrafik_command(
+    text: str,
+    speaker: Optional[SpeechDispatcher],
+    *,
+    speak_responses: bool = True,
+    response_sink: Optional[ResponseSink] = None,
+) -> None:
+    instruction = parse_vasttrafik_command(text)
+    if not instruction:
+        message = "Jag kunde inte tolka Västtrafik-frågan."
+        print(message)
+        _emit_response(message, response_sink)
+        return
+
+    try:
+        response: VasttrafikResponse = get_next_departure_summary(
+            destination_name=instruction.destination,
+            origin_name=instruction.origin,
+            transport_mode=instruction.transport_mode,
+        )
+    except VasttrafikError as err:
+        mark_error()
+        message = str(err)
+        print(message)
+        _emit_response(message, response_sink)
+        return
+    except requests.RequestException as err:
+        mark_error()
+        message = f"Jag lyckades inte hämta avgångar från Västtrafik: {err}"
+        print(message)
+        _emit_response(message, response_sink)
+        return
+
+    print(response.message)
+    _emit_response(response.message, response_sink)
+    if speak_responses:
+        _deliver_message(response.message, speaker)
+
+
 def _handle_stop_command(
     *,
     speak_responses: bool = True,
@@ -612,6 +723,19 @@ def _build_command_text_from_slots(
             return f"spela {query}"
         return action_to_text.get(action, original_text)
 
+    if intent == "vasttrafik":
+        destination = _slot_as_text(slots, "destination")
+        origin = _slot_as_text(slots, "origin")
+        mode = _slot_as_text(slots, "transport_mode").lower()
+        mode_text = "spårvagn" if mode == "tram" else "buss" if mode == "bus" else "avgång"
+        if destination and origin:
+            return f"när går nästa {mode_text} från {origin} till {destination}"
+        if origin:
+            return f"när går nästa {mode_text} från {origin}"
+        if destination:
+            return f"när går nästa {mode_text} till {destination}"
+        return original_text
+
     return original_text
 
 
@@ -683,6 +807,15 @@ def handle_command_text(
 
     if command_kind == "spotify":
         _handle_spotify_command(
+            command_text,
+            speaker,
+            speak_responses=speak_responses,
+            response_sink=response_sink,
+        )
+        return
+
+    if command_kind == "vasttrafik":
+        _handle_vasttrafik_command(
             command_text,
             speaker,
             speak_responses=speak_responses,

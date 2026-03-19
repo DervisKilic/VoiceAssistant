@@ -1,6 +1,6 @@
 # Voice
 
-`Voice` is a Swedish voice assistant built in Python. It listens for a wake word, transcribes speech with Whisper, classifies the spoken command, and then routes the request to weather, Sveriges Radio, Spotify, or text-to-speech output.
+`Voice` is a Swedish voice assistant built in Python. It listens for a wake word, transcribes speech with Whisper, classifies the spoken command, and then routes the request to weather, Sveriges Radio, Spotify, Västtrafik, or text-to-speech output.
 
 The repository also contains the model assets needed to run the assistant locally, so the code stays small and the runtime stays simple.
 
@@ -12,6 +12,7 @@ The repository also contains the model assets needed to run the assistant locall
 - Handles weather questions with Open-Meteo geocoding and SMHI forecast data.
 - Plays Sveriges Radio P1-P4 and the latest Ekot news broadcast.
 - Controls Spotify playback through the Spotify Web API.
+- Answers next-departure questions via Västtrafik Reseplaneraren v4.
 - Speaks replies with Piper using a bundled ONNX voice model.
 
 ## Runtime flow
@@ -25,6 +26,7 @@ The repository also contains the model assets needed to run the assistant locall
    - [`voice/weather.py`](/Users/dervis/Voice/voice/weather.py)
    - [`voice/radio.py`](/Users/dervis/Voice/voice/radio.py)
    - [`voice/spotify_control.py`](/Users/dervis/Voice/voice/spotify_control.py)
+   - [`voice/vasttrafik.py`](/Users/dervis/Voice/voice/vasttrafik.py)
    - [`voice/speech.py`](/Users/dervis/Voice/voice/speech.py)
    - [`voice/status.py`](/Users/dervis/Voice/voice/status.py)
 
@@ -47,6 +49,7 @@ The repository also contains the model assets needed to run the assistant locall
 - [`voice/weather.py`](/Users/dervis/Voice/voice/weather.py): location lookup and SMHI forecast summarization.
 - [`voice/radio.py`](/Users/dervis/Voice/voice/radio.py): Sveriges Radio playback through `mpg123`.
 - [`voice/spotify_control.py`](/Users/dervis/Voice/voice/spotify_control.py): Spotify Web API helpers.
+- [`voice/vasttrafik.py`](/Users/dervis/Voice/voice/vasttrafik.py): Västtrafik token + next departure lookups.
 - [`voice/status.py`](/Users/dervis/Voice/voice/status.py): assistant status state helpers.
 - [`voice/wake_responses.py`](/Users/dervis/Voice/voice/wake_responses.py): randomized spoken responses.
 
@@ -74,6 +77,7 @@ The repository also contains the model assets needed to run the assistant locall
   - weather lookups
   - Sveriges Radio playback
   - Spotify control
+  - Västtrafik lookups
 
 Optional:
 
@@ -123,7 +127,7 @@ Debian/Ubuntu:
 sudo apt install mpg123
 ```
 
-### 5. Configure Spotify if you want Spotify control
+### 5. Configure API credentials (Spotify + Västtrafik)
 
 Copy the template and fill in your local credentials:
 
@@ -138,6 +142,15 @@ Set these variables in `.env` (or your shell environment):
 - `SPOTIFY_REFRESH_TOKEN`
 - `SPOTIFY_DEVICE_ID` (optional)
 - `SPOTIFY_MARKET` (optional, defaults to `SE`)
+- `VASTTRAFIK_CLIENT_ID`
+- `VASTTRAFIK_CLIENT_SECRET`
+- `VASTTRAFIK_DEVICE_ID` (optional, defaults to `voice`)
+- `VASTTRAFIK_USE_CURRENT_LOCATION` (optional, defaults to `true`)
+- `VASTTRAFIK_CURRENT_LOCATION_URL` (optional, defaults to `https://ipapi.co/json/`)
+- `VASTTRAFIK_LOCATION_CACHE_SECONDS` (optional, defaults to `300`)
+- `VASTTRAFIK_CURRENT_LAT` (optional explicit latitude for current position)
+- `VASTTRAFIK_CURRENT_LON` (optional explicit longitude for current position)
+- `VASTTRAFIK_DEFAULT_ORIGIN` (optional fallback if current location fails)
 
 Use [`voice/tools/spotify_auth_helper.py`](/Users/dervis/Voice/voice/tools/spotify_auth_helper.py) to generate a refresh token if needed:
 
@@ -222,6 +235,8 @@ The Vite dev server proxies `/api` to `http://127.0.0.1:8000`.
 - `Hej bamse` -> `Spela Kent`
 - `Hej bamse` -> `Pausa Spotify`
 - `Hej bamse` -> `Nästa låt`
+- `Hej bamse` -> `När går nästa spårvagn till Kungsten?`
+- `Hej bamse` -> `När går nästa buss från Kungsten?`
 
 ## Important configuration
 
@@ -266,6 +281,18 @@ The most relevant settings live in [`voice/settings.py`](/Users/dervis/Voice/voi
 - `VOICE_MODEL_PATH`
 - `VOICE_CONFIG_PATH`
 
+### Västtrafik
+
+- `VASTTRAFIK_CLIENT_ID`
+- `VASTTRAFIK_CLIENT_SECRET`
+- `VASTTRAFIK_DEVICE_ID` (default: `voice`)
+- `VASTTRAFIK_USE_CURRENT_LOCATION` (default: `true`)
+- `VASTTRAFIK_CURRENT_LOCATION_URL` (default: `https://ipapi.co/json/`)
+- `VASTTRAFIK_LOCATION_CACHE_SECONDS` (default: `300`)
+- `VASTTRAFIK_CURRENT_LAT` (optional explicit latitude)
+- `VASTTRAFIK_CURRENT_LON` (optional explicit longitude)
+- `VASTTRAFIK_DEFAULT_ORIGIN` (fallback default: `Brunnsparken, Göteborg`)
+
 ## Notes for developers
 
 - The project now uses a standard package layout under [`voice/`](/Users/dervis/Voice/voice).
@@ -282,3 +309,4 @@ The most relevant settings live in [`voice/settings.py`](/Users/dervis/Voice/voi
 - Radio does not play: install `mpg123`.
 - Wake word misses while audio is already playing: adjust the wake-word RMS and ducking settings.
 - Spotify commands fail: confirm that the refresh token is valid and the configured device is available.
+- Västtrafik commands fail: confirm `VASTTRAFIK_CLIENT_ID` and `VASTTRAFIK_CLIENT_SECRET`.

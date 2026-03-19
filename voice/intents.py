@@ -1,5 +1,5 @@
 """
-Hanterar tolkning av väckningsord samt väder- och radiokommandon.
+Hanterar tolkning av väckningsord samt väder-, radio-, Spotify- och Västtrafik-kommandon.
 """
 
 from __future__ import annotations
@@ -100,6 +100,21 @@ RADIO_GRAMMAR_PHRASES = (
     "spela senaste nyheterna",
 )
 
+VASTTRAFIK_GRAMMAR_PHRASES = (
+    "när går nästa buss till [unk]",
+    "nar gar nasta buss till [unk]",
+    "när går nästa spårvagn till [unk]",
+    "nar gar nasta sparvagn till [unk]",
+    "när går nästa buss från [unk]",
+    "nar gar nasta buss fran [unk]",
+    "när går nästa spårvagn från [unk]",
+    "nar gar nasta sparvagn fran [unk]",
+    "när går nästa buss från [unk] till [unk]",
+    "nar gar nasta buss fran [unk] till [unk]",
+    "när går nästa spårvagn från [unk] till [unk]",
+    "nar gar nasta sparvagn fran [unk] till [unk]",
+)
+
 _COMMAND_PHRASES_BASE = [
     "hur blir vädret",
     "hur blir vädret i [unk]",
@@ -128,7 +143,11 @@ _COMMAND_PHRASES_BASE = [
 ]
 
 COMMAND_GRAMMAR_PHRASES = tuple(
-    dict.fromkeys(_COMMAND_PHRASES_BASE + list(RADIO_GRAMMAR_PHRASES))
+    dict.fromkeys(
+        _COMMAND_PHRASES_BASE
+        + list(RADIO_GRAMMAR_PHRASES)
+        + list(VASTTRAFIK_GRAMMAR_PHRASES)
+    )
 )
 
 
@@ -174,6 +193,13 @@ class SpotifyInstruction:
     action: str
     playlist: Optional[str] = None
     query: Optional[str] = None
+
+
+@dataclass
+class VasttrafikInstruction:
+    destination: Optional[str] = None
+    origin: Optional[str] = None
+    transport_mode: Optional[str] = None  # "bus" | "tram" | None
 
 
 RADIO_CHANNEL_ALIASES = {
@@ -296,6 +322,24 @@ RADIO_NUMBER_TOKEN_MAP = {
 }
 RADIO_NUMBER_KEYS = tuple(RADIO_NUMBER_TOKEN_MAP.keys())
 RADIO_NUMBER_THRESHOLD = 80
+
+VASTTRAFIK_CONTEXT_KEYWORDS = {
+    "vasttrafik",
+    "västtrafik",
+    "nasta",
+    "nästa",
+    "avgang",
+    "avgång",
+    "buss",
+    "sparvag",
+    "sparvagn",
+    "spårvag",
+    "spårvagn",
+}
+
+VASTTRAFIK_TRAILING_WORDS_PATTERN = (
+    r"\b(?:idag|imorgon|i dag|i morgon|snalla|snälla|tack|nu)\b"
+)
 
 
 def _clean_token(token: str) -> str:
@@ -477,6 +521,9 @@ def classify_command_text(text: str) -> Optional[str]:
     if parse_radio_command(text):
         return "radio"
 
+    if parse_vasttrafik_command(text):
+        return "vasttrafik"
+
     if parse_spotify_command(text):
         return "spotify"
 
@@ -634,6 +681,103 @@ def parse_spotify_command(text: str) -> Optional[SpotifyInstruction]:
         return SpotifyInstruction(action="play")
 
     return None
+
+
+def _clean_vasttrafik_slot(value: str) -> str:
+    candidate = value.strip(" ?!.,;:()[]{}\"'")
+    candidate = re.split(
+        VASTTRAFIK_TRAILING_WORDS_PATTERN, candidate, maxsplit=1, flags=re.IGNORECASE
+    )[0]
+    candidate = re.sub(r"\s{2,}", " ", candidate).strip(" -")
+    return candidate
+
+
+def parse_vasttrafik_command(text: str) -> Optional[VasttrafikInstruction]:
+    normalized = normalize_text(text)
+    if not normalized:
+        return None
+
+    if not any(keyword in normalized for keyword in VASTTRAFIK_CONTEXT_KEYWORDS):
+        return None
+
+    # Require a real departure-related phrase to avoid false positives.
+    has_departure_intent = (
+        ("nar gar" in normalized)
+        or ("när går" in normalized)
+        or ("nasta" in normalized)
+        or ("nästa" in normalized)
+        or ("avgang" in normalized)
+        or ("avgång" in normalized)
+    )
+    if not has_departure_intent:
+        return None
+
+    compact_text = " ".join(text.strip().split())
+    from_pattern = r"(?:från|fran)"
+    to_pattern = r"(?:till)"
+
+    origin_raw: Optional[str] = None
+    destination_raw: Optional[str] = None
+
+    from_to_match = re.search(
+        rf"\b{from_pattern}\s+(.+?)\s+{to_pattern}\s+(.+)$",
+        compact_text,
+        flags=re.IGNORECASE,
+    )
+    if from_to_match:
+        origin_raw = from_to_match.group(1)
+        destination_raw = from_to_match.group(2)
+    else:
+        to_from_match = re.search(
+            rf"\b{to_pattern}\s+(.+?)\s+{from_pattern}\s+(.+)$",
+            compact_text,
+            flags=re.IGNORECASE,
+        )
+        if to_from_match:
+            destination_raw = to_from_match.group(1)
+            origin_raw = to_from_match.group(2)
+        else:
+            to_match = re.search(
+                rf"\b{to_pattern}\s+(.+)$", compact_text, flags=re.IGNORECASE
+            )
+            if to_match:
+                destination_raw = to_match.group(1)
+            else:
+                from_match = re.search(
+                    rf"\b{from_pattern}\s+(.+)$", compact_text, flags=re.IGNORECASE
+                )
+                if from_match:
+                    origin_raw = from_match.group(1)
+
+    destination = _clean_vasttrafik_slot(destination_raw or "")
+    if destination == "":
+        destination = None
+
+    origin = _clean_vasttrafik_slot(origin_raw or "") if origin_raw else None
+    if origin == "":
+        origin = None
+
+    if not destination and not origin:
+        return None
+
+    has_bus = "buss" in normalized
+    has_tram = (
+        ("sparvag" in normalized)
+        or ("spårvag" in normalized)
+        or ("sparvagn" in normalized)
+        or ("spårvagn" in normalized)
+    )
+    mode: Optional[str] = None
+    if has_bus and not has_tram:
+        mode = "bus"
+    elif has_tram and not has_bus:
+        mode = "tram"
+
+    return VasttrafikInstruction(
+        destination=destination,
+        origin=origin,
+        transport_mode=mode,
+    )
 
 
 def detect_day(normalized_text: str) -> tuple[date, str]:
